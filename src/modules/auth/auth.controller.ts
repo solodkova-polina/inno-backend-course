@@ -1,16 +1,18 @@
 import {
   Body,
   Controller,
+  Headers,
   HttpCode,
   HttpStatus,
   Ip,
   Post,
+  Req,
   Res,
   UseFilters,
   UsePipes,
 } from '@nestjs/common';
 import { RouteConfig } from '@nestjs/platform-fastify';
-import type { FastifyReply } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import {
   ApiAuthController,
   ApiConfirmRegistration,
@@ -25,11 +27,16 @@ import {
   confirmRegistrationSchema,
   resendConfirmationSchema,
 } from './dto/confirm-registration.dto';
+import * as loginDto from './dto/login.dto';
 import * as registerDto from './dto/register.dto';
 import { AuthAuditExceptionFilter } from './filtres/auth-audit-exception.filter';
 import { JoiValidationPipe } from './pipes/joi-validation.pipe';
+import { AuthCookieService } from './services/auth-cookie.service';
 import { ConfirmationService } from './services/confirmation.service';
+import { LoginChallengeService } from './services/login-challenge.service';
+import { LoginService } from './services/login.service';
 import { RegistrationService } from './services/registration.service';
+import { TokenSessionService } from './services/token-session.service';
 
 @ApiAuthController()
 @UseFilters(AuthAuditExceptionFilter)
@@ -38,6 +45,10 @@ export class AuthController {
   constructor(
     private readonly registrationService: RegistrationService,
     private readonly confirmationService: ConfirmationService,
+    private readonly loginService: LoginService,
+    private readonly loginChallengeService: LoginChallengeService,
+    private readonly tokenSessionService: TokenSessionService,
+    private readonly authCookieService: AuthCookieService,
   ) {}
 
   @Post('register')
@@ -81,5 +92,123 @@ export class AuthController {
   @UsePipes(new JoiValidationPipe(resendConfirmationSchema))
   async resend(@Body() dto: ResendConfirmationDto, @Ip() ip: string) {
     return this.confirmationService.resend(dto, ip);
+  }
+
+  @Post('login')
+  @RouteConfig({
+    rateLimit: {
+      max: Number(process.env.LOGIN_RATE_LIMIT_MAX ?? 10),
+      timeWindow: Number(process.env.LOGIN_RATE_LIMIT_WINDOW_MS ?? 60_000),
+    },
+  })
+  @UsePipes(new JoiValidationPipe(loginDto.loginSchema))
+  async login(
+    @Body() dto: loginDto.LoginDto,
+    @Ip() ip: string,
+    @Headers('user-agent') userAgent: string | undefined,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const result = await this.loginService.login(dto, ip, userAgent ?? null);
+
+    if (result.httpStatus === 200) {
+      this.authCookieService.setRefreshCookie(
+        reply,
+        result.refreshToken,
+        result.refreshExpiresInSeconds, // убедись, что LoginService возвращает refreshExpiresInSeconds или бери из конфига
+      );
+    }
+
+    reply.code(result.httpStatus);
+    return result.body;
+  }
+
+  @Post('login/confirm')
+  @RouteConfig({
+    rateLimit: {
+      max: Number(process.env.LOGIN_CONFIRM_RATE_LIMIT_MAX ?? 10),
+      timeWindow: Number(
+        process.env.LOGIN_CONFIRM_RATE_LIMIT_WINDOW_MS ?? 60_000,
+      ),
+    },
+  })
+  @HttpCode(HttpStatus.OK)
+  @UsePipes(new JoiValidationPipe(loginDto.confirmLoginChallengeSchema))
+  async confirmLogin(
+    @Body() dto: loginDto.ConfirmLoginChallengeDto,
+    @Ip() ip: string,
+    @Headers('user-agent') userAgent: string | undefined,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const secret = (dto.code ?? dto.token)!;
+    const result = await this.loginChallengeService.confirm(
+      { challengeId: dto.challengeId, secret },
+      ip,
+      userAgent ?? null,
+    );
+
+    this.authCookieService.setRefreshCookie(
+      reply,
+      result.refreshToken,
+      result.refreshExpiresInSeconds,
+    );
+
+    return result.body;
+  }
+
+  @Post('login/resend')
+  @RouteConfig({
+    rateLimit: {
+      max: Number(process.env.RESEND_RATE_LIMIT_MAX ?? 3),
+      timeWindow: Number(process.env.RESEND_RATE_LIMIT_WINDOW_MS ?? 60_000),
+    },
+  })
+  @HttpCode(HttpStatus.ACCEPTED)
+  @UsePipes(new JoiValidationPipe(loginDto.resendLoginChallengeSchema))
+  async resendLogin(
+    @Body() dto: loginDto.ResendLoginChallengeDto,
+    @Ip() ip: string,
+  ) {
+    return this.loginChallengeService.resend(dto.challengeId, ip);
+  }
+
+  @Post('refresh')
+  @HttpCode(HttpStatus.OK)
+  async refresh(
+    @Req() request: FastifyRequest,
+    @Ip() ip: string,
+    @Headers('user-agent') userAgent: string | undefined,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const rawRefreshToken = this.authCookieService.extractRefreshToken(request);
+
+    const tokens = await this.tokenSessionService.rotateSession({
+      rawRefreshToken,
+      ip,
+      userAgent: userAgent ?? null,
+    });
+
+    this.authCookieService.setRefreshCookie(
+      reply,
+      tokens.refreshToken,
+      tokens.refreshExpiresInSeconds,
+    );
+
+    return {
+      accessToken: tokens.accessToken,
+      expiresIn: tokens.accessExpiresInSeconds,
+    };
+  }
+
+  @Post('logout')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async logout(
+    @Req() request: FastifyRequest,
+    @Ip() ip: string,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const rawRefreshToken = this.authCookieService.extractRefreshToken(request);
+
+    await this.tokenSessionService.logout(rawRefreshToken, ip);
+    this.authCookieService.clearRefreshCookie(reply);
   }
 }

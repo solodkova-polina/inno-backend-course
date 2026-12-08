@@ -1,4 +1,5 @@
 import { ConfirmationMethod } from '../constants/auth.constants';
+import { LoginConfirmationMethod } from '../entities/login-challenges.entity';
 
 export interface RbacPort {
   assignDefaultUserRole(userId: string): Promise<void>;
@@ -11,6 +12,16 @@ export interface SendConfirmationPayload {
   expiresInSeconds: number;
 }
 
+export interface SendLoginChallengePayload {
+  to: string;
+  challengeId: string;
+  method: LoginConfirmationMethod;
+  secret: string;
+  magicLinkUrl?: string;
+  expiresInSeconds: number;
+}
+
 export interface MailPort {
   sendRegistrationConfirmation(payload: SendConfirmationPayload): Promise<void>;
+  sendLoginChallenge(payload: SendLoginChallengePayload): Promise<void>;
 }

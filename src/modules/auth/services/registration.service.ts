@@ -82,7 +82,6 @@ export class RegistrationService {
 
     const passwordHash = await this.passwordHasher.hashPassword(password);
 
-    // 3. Конфигурация подтверждения
     const confirmationEnabled = this.isRegistrationConfirmationEnabled();
     const method = this.getConfirmationMethod();
 
@@ -119,7 +118,6 @@ export class RegistrationService {
       throw error;
     }
 
-    // 4. Подтверждение выключено -> 201 Created
     if (!confirmationEnabled) {
       this.auditService.log({
         event: 'REGISTER_SUCCESS',
@@ -138,7 +136,6 @@ export class RegistrationService {
       };
     }
 
-    // 5. Подтверждение включено -> отправка письма вне транзакции
     try {
       await this.mailService.sendRegistrationConfirmation({
         to: persisted.user.email,

@@ -1,22 +1,34 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfirmationMethod } from '../constants/auth.constants';
+import { LoginConfirmationMethod } from '../entities/login-challenges.entity';
 
 export type AuthAuditEvent =
   | 'REGISTER_SUCCESS'
   | 'REGISTER_FAILED'
-  | 'CONFIRMATION_MAIL_SENT'
-  | 'CONFIRMATION_MAIL_FAILED'
   | 'CONFIRM_SUCCESS'
   | 'CONFIRM_FAILED'
   | 'RESEND_SUCCESS'
-  | 'RESEND_FAILED';
+  | 'RESEND_FAILED'
+  | 'CONFIRMATION_MAIL_SENT'
+  | 'CONFIRMATION_MAIL_FAILED'
+  | 'LOGIN_SUCCESS'
+  | 'LOGIN_FAILED'
+  | 'LOGIN_CHALLENGE_SENT'
+  | 'LOGIN_CHALLENGE_RESENT'
+  | 'LOGIN_CHALLENGE_MAIL_FAILED'
+  | 'LOGIN_CHALLENGE_FAILED'
+  | 'REFRESH_SUCCESS'
+  | 'REFRESH_FAILED'
+  | 'REFRESH_TOKEN_MISMATCH'
+  | 'REFRESH_TOKEN_REUSE_DETECTED'
+  | 'LOGOUT_SUCCESS';
 
 export interface AuthAuditPayload {
   event: AuthAuditEvent;
   email?: string;
   userId?: string;
   attemptId?: string;
-  method?: ConfirmationMethod;
+  method?: ConfirmationMethod | LoginConfirmationMethod | 'otp' | 'magic_link';
   reason?: string;
   ip?: string;
 }
@@ -43,10 +55,6 @@ export class AuthAuditService {
     }
   }
 
-  /**
-   * Маскирует локальную часть email для соответствия правилам безопасности логов.
-   * Например: user+tag@example.com -> u***g@example.com
-   */
   private maskEmail(email: string): string {
     const [local, domain] = email.split('@');
     if (!local || !domain) {
