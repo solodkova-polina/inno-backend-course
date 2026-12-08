@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-call */
 import {
   Body,
   Controller,
@@ -9,6 +10,14 @@ import {
   UseFilters,
   UsePipes,
 } from '@nestjs/common';
+import { RouteConfig } from '@nestjs/platform-fastify';
+import type { FastifyReply } from 'fastify';
+import {
+  ApiAuthController,
+  ApiConfirmRegistration,
+  ApiRegister,
+  ApiResendConfirmation,
+} from '../../swagger/auth.swagger';
 import type {
   ConfirmRegistrationDto,
   ResendConfirmationDto,
@@ -18,13 +27,12 @@ import {
   resendConfirmationSchema,
 } from './dto/confirm-registration.dto';
 import * as registerDto from './dto/register.dto';
+import { AuthAuditExceptionFilter } from './filtres/auth-audit-exception.filter';
 import { JoiValidationPipe } from './pipes/joi-validation.pipe';
 import { ConfirmationService } from './services/confirmation.service';
 import { RegistrationService } from './services/registration.service';
-import { RouteConfig } from '@nestjs/platform-fastify';
-import { AuthAuditExceptionFilter } from './filtres/auth-audit-exception.filter';
-import type { FastifyReply } from 'fastify';
 
+@ApiAuthController()
 @UseFilters(AuthAuditExceptionFilter)
 @Controller('auth')
 export class AuthController {
@@ -34,6 +42,7 @@ export class AuthController {
   ) {}
 
   @Post('register')
+  @ApiRegister()
   @RouteConfig({
     rateLimit: {
       max: Number(process.env.REGISTRATION_RATE_LIMIT_MAX ?? 5),
@@ -54,6 +63,7 @@ export class AuthController {
   }
 
   @Post('register/confirm')
+  @ApiConfirmRegistration()
   @HttpCode(HttpStatus.OK)
   @UsePipes(new JoiValidationPipe(confirmRegistrationSchema))
   async confirm(@Body() dto: ConfirmRegistrationDto, @Ip() ip: string) {
@@ -61,6 +71,7 @@ export class AuthController {
   }
 
   @Post('register/resend')
+  @ApiResendConfirmation()
   @RouteConfig({
     rateLimit: {
       max: Number(process.env.RESEND_RATE_LIMIT_MAX ?? 3),

@@ -24,7 +24,8 @@
     "paths": {
       "@/*": ["src/*"],
       "@config/*": ["src/core/config/*"],
-      "@modules/*": ["src/modules/*"]
+      "@modules/*": ["src/modules/*"],
+      "@swagger/*": ["src/swagger/*"]
     },
     "types": ["jest"]
   }

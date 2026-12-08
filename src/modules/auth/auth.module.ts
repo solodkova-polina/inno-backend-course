@@ -10,6 +10,7 @@ import { PasswordHasherService } from './services/password-hasher.service';
 import { RegistrationService } from './services/registration.service';
 import { StubMailService } from './services/stub-mail.service';
 import { AuthAuditExceptionFilter } from './filtres/auth-audit-exception.filter';
+import { AuthAuditService } from './services/auth-audit.service';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { AuthAuditExceptionFilter } from './filtres/auth-audit-exception.filter'
     PasswordHasherService,
     RegistrationService,
     ConfirmationService,
+    AuthAuditService,
     AuthAuditExceptionFilter,
     {
       provide: MAIL_SERVICE_TOKEN,
