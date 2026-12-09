@@ -19,6 +19,13 @@ import {
   ApiRegister,
   ApiResendConfirmation,
 } from '../../swagger/auth.swagger';
+import {
+  ApiConfirmLogin,
+  ApiLogout,
+  ApiLogin,
+  ApiRefresh,
+  ApiResendLogin,
+} from '../../swagger/login.swagger';
 import type {
   ConfirmRegistrationDto,
   ResendConfirmationDto,
@@ -95,6 +102,7 @@ export class AuthController {
   }
 
   @Post('login')
+  @ApiLogin()
   @RouteConfig({
     rateLimit: {
       max: Number(process.env.LOGIN_RATE_LIMIT_MAX ?? 10),
@@ -123,6 +131,7 @@ export class AuthController {
   }
 
   @Post('login/confirm')
+  @ApiConfirmLogin()
   @RouteConfig({
     rateLimit: {
       max: Number(process.env.LOGIN_CONFIRM_RATE_LIMIT_MAX ?? 10),
@@ -156,6 +165,7 @@ export class AuthController {
   }
 
   @Post('login/resend')
+  @ApiResendLogin()
   @RouteConfig({
     rateLimit: {
       max: Number(process.env.RESEND_RATE_LIMIT_MAX ?? 3),
@@ -172,6 +182,7 @@ export class AuthController {
   }
 
   @Post('refresh')
+  @ApiRefresh()
   @HttpCode(HttpStatus.OK)
   async refresh(
     @Req() request: FastifyRequest,
@@ -200,6 +211,7 @@ export class AuthController {
   }
 
   @Post('logout')
+  @ApiLogout()
   @HttpCode(HttpStatus.NO_CONTENT)
   async logout(
     @Req() request: FastifyRequest,
