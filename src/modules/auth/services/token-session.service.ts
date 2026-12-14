@@ -201,10 +201,6 @@ export class TokenSessionService {
     };
   }
 
-  /**
-   * Идемпотентный выход: не выбрасывает исключений при отсутствии,
-   * истечении или повреждении refresh-токена.
-   */
   @Transactional()
   async logout(
     rawRefreshToken: string | undefined,

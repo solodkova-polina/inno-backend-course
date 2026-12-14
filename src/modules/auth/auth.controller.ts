@@ -18,14 +18,14 @@ import {
   ApiConfirmRegistration,
   ApiRegister,
   ApiResendConfirmation,
-} from '../../swagger/auth.swagger';
+} from '@swagger/auth.swagger';
 import {
   ApiConfirmLogin,
   ApiLogout,
   ApiLogin,
   ApiRefresh,
   ApiResendLogin,
-} from '../../swagger/login.swagger';
+} from '@swagger/login.swagger';
 import type {
   ConfirmRegistrationDto,
   ResendConfirmationDto,
@@ -122,7 +122,7 @@ export class AuthController {
       this.authCookieService.setRefreshCookie(
         reply,
         result.refreshToken,
-        result.refreshExpiresInSeconds, // убедись, что LoginService возвращает refreshExpiresInSeconds или бери из конфига
+        result.refreshExpiresInSeconds,
       );
     }
 
