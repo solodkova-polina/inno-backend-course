@@ -1,14 +1,12 @@
 import * as crypto from 'node:crypto';
-import { promisify } from 'node:util';
 import { Injectable } from '@nestjs/common';
 import { ConfirmationMethod } from '../constants/auth.constants';
-
-const scryptAsync = promisify(crypto.scrypt);
+import * as argon2 from 'argon2';
 
 @Injectable()
 export class PasswordHasherService {
   private static readonly DUMMY_PASSWORD_HASH =
-    'scrypt$000102030405060708090a0b0c0d0e0f$' + '00'.repeat(64);
+    '$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHR2YWx1ZTEyMw$RdescudvJCsgt3ub+b+dWRWJTmaaJObG';
 
   private readonly hmacSecret: string;
 
@@ -19,39 +17,30 @@ export class PasswordHasherService {
   }
 
   async hashPassword(password: string): Promise<string> {
-    const salt = crypto.randomBytes(16).toString('hex');
-    const derivedKey = (await scryptAsync(password, salt, 64)) as Buffer;
-    return `scrypt$${salt}$${derivedKey.toString('hex')}`;
+    return argon2.hash(password, {
+      type: argon2.argon2id,
+      memoryCost: 65536,
+      timeCost: 3,
+      parallelism: 4,
+    });
   }
 
   async verifyPassword(
     plainPassword: string,
     storedHash: string,
   ): Promise<boolean> {
-    const parts = storedHash.split('$');
-    if (parts.length !== 3 || parts[0] !== 'scrypt') {
+    try {
+      return await argon2.verify(storedHash, plainPassword);
+    } catch {
       return false;
     }
-
-    const [, salt, expectedKeyHex] = parts;
-    const expectedKeyBuf = Buffer.from(expectedKeyHex, 'hex');
-    if (expectedKeyBuf.length !== 64) {
-      return false;
-    }
-
-    const derivedKey = (await scryptAsync(plainPassword, salt, 64)) as Buffer;
-    return crypto.timingSafeEqual(derivedKey, expectedKeyBuf);
   }
 
   async verifyDummy(plainPassword: string): Promise<void> {
-    try {
-      await this.verifyPassword(
-        plainPassword,
-        PasswordHasherService.DUMMY_PASSWORD_HASH,
-      );
-    } catch {
-      console.log('Ошибка');
-    }
+    await this.verifyPassword(
+      plainPassword,
+      PasswordHasherService.DUMMY_PASSWORD_HASH,
+    );
   }
 
   computeSecretHmac(rawSecret: string): string {
