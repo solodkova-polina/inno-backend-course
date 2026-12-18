@@ -1,3 +1,4 @@
+import { HealthCheckService } from '@nestjs/terminus';
 import { Test, TestingModule } from '@nestjs/testing';
 import { HealthService } from './health.service';
 
@@ -6,7 +7,13 @@ describe('HealthService', () => {
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [HealthService],
+      providers: [
+        HealthService,
+        {
+          provide: HealthCheckService,
+          useValue: { check: jest.fn() },
+        },
+      ],
     }).compile();
 
     service = module.get<HealthService>(HealthService);

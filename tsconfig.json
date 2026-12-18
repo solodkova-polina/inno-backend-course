@@ -22,7 +22,11 @@
     "strictBindCallApply": false,
     "noFallthroughCasesInSwitch": false,
     "paths": {
-      "@/*": ["src/*"]
-    }
+      "@/*": ["src/*"],
+      "@config/*": ["src/core/config/*"],
+      "@modules/*": ["src/modules/*"],
+      "@swagger/*": ["src/swagger/*"],
+    },
+    "types": ["jest"]
   }
 }
