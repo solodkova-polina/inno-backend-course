@@ -36,4 +36,7 @@ export interface Config {
   SMTP_USER?: string;
   SMTP_PASS?: string;
   SMTP_FROM?: string;
+
+  FRONTEND_URL?: string;
+  COOKIE_SECURE: boolean;
 }
