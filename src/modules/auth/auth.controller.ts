@@ -44,8 +44,10 @@ import { LoginChallengeService } from './services/login-challenge.service';
 import { LoginService } from './services/login.service';
 import { RegistrationService } from './services/registration.service';
 import { TokenSessionService } from './services/token-session.service';
+import { Public } from '../authorization/decorators/authorization.decorators';
 
 @ApiAuthController()
+@Public()
 @UseFilters(AuthAuditExceptionFilter)
 @Controller('auth')
 export class AuthController {
