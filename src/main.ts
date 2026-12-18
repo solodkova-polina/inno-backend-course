@@ -12,7 +12,7 @@ import {
 
 import { AppModule } from './core/app/app.module';
 import { ConfigService } from './core/config/config.service';
-import { setupSwagger } from './swagger/swagger.setup';
+import { setupSwagger } from './core/swagger/swagger.setup';
 
 async function bootstrap() {
   initializeTransactionalContext({ storageDriver: StorageDriver.AUTO });
