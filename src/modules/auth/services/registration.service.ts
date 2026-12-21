@@ -23,6 +23,7 @@ import { UserEntity } from '../entities/user.entity';
 import * as authPortsInterface from '../interfaces/auth-ports.interface';
 import { AuthAuditService } from './auth-audit.service';
 import { PasswordHasherService } from './password-hasher.service';
+import { TypeOrmRbacPolicyService } from '@/modules/authorization/services/typeorm-rbac-policy.service';
 
 export type RegisterResult =
   | {
@@ -58,6 +59,7 @@ export class RegistrationService {
     private readonly auditService: AuthAuditService,
     @Inject(MAIL_SERVICE_TOKEN)
     private readonly mailService: authPortsInterface.MailPort,
+    private readonly rbacPolicyService: TypeOrmRbacPolicyService,
     @Optional()
     @Inject(RBAC_SERVICE_TOKEN)
     private readonly rbacService?: authPortsInterface.RbacPort,
@@ -218,8 +220,11 @@ export class RegistrationService {
     const savedUser = await this.userRepository.save(user);
 
     if (!params.confirmationEnabled) {
-      if (this.rbacService) {
-        await this.rbacService.assignDefaultUserRole(savedUser.id);
+      if (this.rbacPolicyService) {
+        await this.rbacPolicyService.assignDefaultUserRoleInTransaction(
+          this.userRepository.manager,
+          savedUser.id,
+        );
       }
       return { user: savedUser, attempt: null };
     }

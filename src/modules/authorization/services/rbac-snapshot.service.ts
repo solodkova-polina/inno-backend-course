@@ -29,6 +29,10 @@ export class RbacSnapshotService {
     private readonly rbacPolicyPort: RbacPolicyPort,
   ) {}
 
+  isReady(): boolean {
+    return this.currentSnapshot !== null;
+  }
+
   async checkPermission(
     userId: string,
     permission: string,
@@ -56,7 +60,7 @@ export class RbacSnapshotService {
     await this.getFreshSnapshot();
   }
 
-  private async getFreshSnapshot(): Promise<RbacPolicySnapshot> {
+  async getFreshSnapshot(): Promise<RbacPolicySnapshot> {
     let remoteVersion: string;
     try {
       remoteVersion = await this.rbacPolicyPort.getPolicyVersion();
@@ -87,18 +91,28 @@ export class RbacSnapshotService {
   }
 
   private async reloadSnapshot(): Promise<RbacPolicySnapshot> {
-    try {
-      const nextSnapshot = await this.rbacPolicyPort.loadSnapshot();
-      this.currentSnapshot = nextSnapshot;
-      return nextSnapshot;
-    } catch (error) {
-      this.logger.error(
-        `Failed to load RBAC policy snapshot: ${(error as Error).message}`,
-      );
-      throw new ServiceUnavailableException({
-        code: AuthorizationErrorCode.AUTHORIZATION_UNAVAILABLE,
-        message: 'Authorization service is temporarily unavailable',
-      });
+    if (this.reloadPromise) {
+      return this.reloadPromise;
     }
+
+    this.reloadPromise = (async () => {
+      try {
+        const nextSnapshot = await this.rbacPolicyPort.loadSnapshot();
+        this.currentSnapshot = nextSnapshot;
+        return nextSnapshot;
+      } catch (error) {
+        this.logger.error(
+          `Failed to load RBAC policy snapshot: ${(error as Error).message}`,
+        );
+        throw new ServiceUnavailableException({
+          code: AuthorizationErrorCode.AUTHORIZATION_UNAVAILABLE,
+          message: 'Authorization service is temporarily unavailable',
+        });
+      } finally {
+        this.reloadPromise = null;
+      }
+    })();
+
+    return this.reloadPromise;
   }
 }

@@ -6,23 +6,25 @@ import {
   RbacPolicySnapshot,
 } from '../interfaces/rbac-policy-port.interface';
 import {
+  GrantEntity,
   PermissionEntity,
-  RbacPolicyMetaEntity,
+  RbacPolicyStateEntity,
   RoleEntity,
-  RolePermissionEntity,
   UserRoleEntity,
 } from '../entities/rbac.entities';
+import { ConflictException } from '@nestjs/common';
+import { EntityManager } from 'typeorm';
 
 @Injectable()
 export class TypeOrmRbacPolicyService implements RbacPolicyPort {
   constructor(
     private readonly dataSource: DataSource,
-    @InjectRepository(RbacPolicyMetaEntity)
-    private readonly metaRepo: Repository<RbacPolicyMetaEntity>,
+    @InjectRepository(RbacPolicyStateEntity)
+    private readonly metaRepo: Repository<RbacPolicyStateEntity>,
     @InjectRepository(UserRoleEntity)
     private readonly userRoleRepo: Repository<UserRoleEntity>,
-    @InjectRepository(RolePermissionEntity)
-    private readonly rolePermissionRepo: Repository<RolePermissionEntity>,
+    @InjectRepository(GrantEntity)
+    private readonly rolePermissionRepo: Repository<GrantEntity>,
     @InjectRepository(RoleEntity)
     private readonly roleRepo: Repository<RoleEntity>,
     @InjectRepository(PermissionEntity)
@@ -35,7 +37,7 @@ export class TypeOrmRbacPolicyService implements RbacPolicyPort {
       await this.metaRepo
         .createQueryBuilder()
         .insert()
-        .into(RbacPolicyMetaEntity)
+        .into(RbacPolicyStateEntity)
         .values({ id: 1, version: '1' })
         .orIgnore()
         .execute();
@@ -61,7 +63,7 @@ export class TypeOrmRbacPolicyService implements RbacPolicyPort {
     const rolePermissions = new Map<string, Set<string>>();
     for (const row of rolePermissionRows) {
       const set = rolePermissions.get(row.role.name) ?? new Set<string>();
-      set.add(row.permission.code);
+      set.add(row.permission.name);
       rolePermissions.set(row.role.name, set);
     }
 
@@ -102,7 +104,68 @@ export class TypeOrmRbacPolicyService implements RbacPolicyPort {
     );
   }
 
-  private async bumpVersionInTransaction(
+  async assignDefaultUserRoleInTransaction(
+    manager: EntityManager,
+    userId: string,
+  ): Promise<boolean> {
+    const userRole = await manager.findOne(RoleEntity, {
+      where: { name: 'user' },
+    });
+
+    if (!userRole) {
+      throw new Error("Default RBAC role 'user' is missing in database");
+    }
+
+    const existing = await manager.findOne(UserRoleEntity, {
+      where: { userId, roleId: userRole.id },
+    });
+
+    if (existing) {
+      return false;
+    }
+
+    await manager.save(
+      manager.create(UserRoleEntity, {
+        userId,
+        roleId: userRole.id,
+      }),
+    );
+
+    await this.bumpVersionInTransaction(manager);
+    return true;
+  }
+
+  async assertAtLeastOneRbacAdminInTransaction(
+    manager: EntityManager,
+  ): Promise<void> {
+    const rows: Array<{ count: string }> = await manager.query(
+      `
+    SELECT COUNT(DISTINCT ur."userId")::text AS count
+    FROM user_roles ur
+    INNER JOIN grants g ON g."roleId" = ur."roleId"
+    INNER JOIN permissions p ON p.id = g."permissionId"
+    INNER JOIN permission_actions pa
+      ON pa."permissionId" = p.id
+      AND pa.action = 'manage'
+    LEFT JOIN grant_actions ga
+      ON ga."grantId" = g.id
+      AND ga.action = 'manage'
+    WHERE p.name = 'rbac'
+      AND (g."allActions" = true OR ga.id IS NOT NULL)
+    `,
+    );
+
+    const count = Number(rows[0]?.count ?? '0');
+    if (count < 1) {
+      throw new ConflictException({
+        code: 'LAST_RBAC_ADMIN_REQUIRED',
+        message:
+          'Operation denied: at least one user must retain the rbac@manage permission.',
+      });
+    }
+  }
+
+  async bumpVersionInTransaction(
     manager: DataSource['manager'],
   ): Promise<string> {
     const result: Array<{ version: string }> = await manager.query(

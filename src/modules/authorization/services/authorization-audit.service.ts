@@ -100,4 +100,33 @@ export class AuthorizationAuditService {
       }),
     );
   }
+
+  logAdminAction(context: {
+    actorUserId: string;
+    action: 'CREATE' | 'UPDATE' | 'DELETE' | 'REPLACE_USER_ROLES';
+    entityType: 'role' | 'permission' | 'grant' | 'user_roles';
+    entityId: string;
+    policyVersion: string;
+    result: 'SUCCESS' | 'REJECTED';
+    status?: number;
+    reason?: string;
+  }): void {
+    const payload = JSON.stringify({
+      event: 'rbac_admin_action',
+      actorUserId: context.actorUserId,
+      action: context.action,
+      entityType: context.entityType,
+      entityId: context.entityId,
+      policyVersion: context.policyVersion,
+      result: context.result,
+      ...(context.status !== undefined ? { status: context.status } : {}),
+      ...(context.reason ? { reason: context.reason } : {}),
+    });
+
+    if (context.result === 'REJECTED') {
+      this.logger.warn(payload);
+    } else {
+      this.logger.log(payload);
+    }
+  }
 }

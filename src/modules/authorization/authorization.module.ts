@@ -6,10 +6,12 @@ import { UserEntity } from '../auth/entities/user.entity';
 import { AuthModule } from '../auth/auth.module';
 import { RBAC_POLICY_PORT_TOKEN } from './constants/authorization.constants';
 import {
+  GrantActionEntity,
+  GrantEntity,
+  PermissionActionEntity,
   PermissionEntity,
-  RbacPolicyMetaEntity,
+  RbacPolicyStateEntity,
   RoleEntity,
-  RolePermissionEntity,
   UserRoleEntity,
 } from './entities/rbac.entities';
 import { AuthorizationGuard } from './guards/authorization.guard';
@@ -17,6 +19,9 @@ import { AuthorizationAuditService } from './services/authorization-audit.servic
 import { RbacSnapshotService } from './services/rbac-snapshot.service';
 import { RouteDeclarationValidatorService } from './services/route-declaration-validator.service';
 import { TypeOrmRbacPolicyService } from './services/typeorm-rbac-policy.service';
+import { RbacBootstrapService } from './services/rbac-bootstrap.service';
+import { RbacAdminService } from './services/rbac-admin.service';
+import { RbacAdminController } from './controllers/rbac-admin.controller';
 
 @Global()
 @Module({
@@ -29,13 +34,16 @@ import { TypeOrmRbacPolicyService } from './services/typeorm-rbac-policy.service
       RoleEntity,
       PermissionEntity,
       UserRoleEntity,
-      RolePermissionEntity,
-      RbacPolicyMetaEntity,
+      PermissionActionEntity,
+      GrantEntity,
+      GrantActionEntity,
+      RbacPolicyStateEntity,
     ]),
   ],
   providers: [
     AuthorizationAuditService,
     TypeOrmRbacPolicyService,
+    RbacBootstrapService,
     {
       provide: RBAC_POLICY_PORT_TOKEN,
       useExisting: TypeOrmRbacPolicyService,
@@ -46,11 +54,14 @@ import { TypeOrmRbacPolicyService } from './services/typeorm-rbac-policy.service
       provide: APP_GUARD,
       useClass: AuthorizationGuard,
     },
+    RbacAdminService,
   ],
+  controllers: [RbacAdminController],
   exports: [
     RbacSnapshotService,
     AuthorizationAuditService,
     RBAC_POLICY_PORT_TOKEN,
+    TypeOrmRbacPolicyService,
   ],
 })
 export class AuthorizationModule {}
