@@ -40,4 +40,9 @@ export const configValidationSchema = Joi.object<Config>({
   SMTP_USER: Joi.string().allow('').optional(),
   SMTP_PASS: Joi.string().allow('').optional(),
   SMTP_FROM: Joi.string().email().default('no-reply@example.com'),
+
+  FRONTEND_URL: Joi.string().allow('').optional(),
+  COOKIE_SECURE: Joi.boolean().default(true),
+
+  RBAC_BOOTSTRAP_ADMIN_USER_ID: Joi.string().uuid().allow('').optional(),
 });

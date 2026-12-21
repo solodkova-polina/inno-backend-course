@@ -225,7 +225,10 @@ export class ConfirmationService {
     }
 
     if (this.rbacService) {
-      await this.rbacService.assignDefaultUserRole(user.id);
+      await this.rbacService.assignDefaultUserRole(
+        user.id,
+        this.userRepository.manager,
+      );
     }
 
     this.auditService.log({
