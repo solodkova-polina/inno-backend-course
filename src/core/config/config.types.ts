@@ -39,4 +39,6 @@ export interface Config {
 
   FRONTEND_URL?: string;
   COOKIE_SECURE: boolean;
+
+  RBAC_BOOTSTRAP_ADMIN_USER_ID?: string;
 }

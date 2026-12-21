@@ -43,4 +43,6 @@ export const configValidationSchema = Joi.object<Config>({
 
   FRONTEND_URL: Joi.string().allow('').optional(),
   COOKIE_SECURE: Joi.boolean().default(true),
+
+  RBAC_BOOTSTRAP_ADMIN_USER_ID: Joi.string().uuid().allow('').optional(),
 });
