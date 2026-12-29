@@ -1,9 +1,11 @@
-import { Global, Module } from '@nestjs/common';
+import { Global, Module, OnApplicationBootstrap } from '@nestjs/common';
 import { APP_GUARD, DiscoveryModule } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule } from '@config/config.module';
 import { UserEntity } from '../auth/entities/user.entity';
 import { AuthModule } from '../auth/auth.module';
+import { RBAC_SERVICE_TOKEN } from '../auth/constants/auth.constants';
+import type { EntityManager } from 'typeorm';
 import { RBAC_POLICY_PORT_TOKEN } from './constants/authorization.constants';
 import {
   GrantActionEntity,
@@ -48,6 +50,14 @@ import { RbacAdminController } from './controllers/rbac-admin.controller';
       provide: RBAC_POLICY_PORT_TOKEN,
       useExisting: TypeOrmRbacPolicyService,
     },
+    {
+      provide: RBAC_SERVICE_TOKEN,
+      inject: [TypeOrmRbacPolicyService],
+      useFactory: (rbacPolicy: TypeOrmRbacPolicyService) => ({
+        assignDefaultUserRole: (userId: string, manager: EntityManager) =>
+          rbacPolicy.assignDefaultUserRoleInTransaction(manager, userId),
+      }),
+    },
     RbacSnapshotService,
     RouteDeclarationValidatorService,
     {
@@ -61,7 +71,14 @@ import { RbacAdminController } from './controllers/rbac-admin.controller';
     RbacSnapshotService,
     AuthorizationAuditService,
     RBAC_POLICY_PORT_TOKEN,
+    RBAC_SERVICE_TOKEN,
     TypeOrmRbacPolicyService,
   ],
 })
-export class AuthorizationModule {}
+export class AuthorizationModule implements OnApplicationBootstrap {
+  constructor(private readonly rbacSnapshotService: RbacSnapshotService) {}
+
+  async onApplicationBootstrap(): Promise<void> {
+    await this.rbacSnapshotService.warmup();
+  }
+}

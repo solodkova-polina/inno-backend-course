@@ -47,10 +47,12 @@ export class TypeOrmRbacPolicyService implements RbacPolicyPort {
   }
 
   async loadSnapshot(): Promise<RbacPolicySnapshot> {
-    const [version, userRoleRows, rolePermissionRows] = await Promise.all([
+    const [version, userRoleRows, grantRows] = await Promise.all([
       this.getPolicyVersion(),
       this.userRoleRepo.find({ relations: ['role'] }),
-      this.rolePermissionRepo.find({ relations: ['role', 'permission'] }),
+      this.rolePermissionRepo.find({
+        relations: ['role', 'permission', 'permission.actions', 'actions'],
+      }),
     ]);
 
     const userRoles = new Map<string, Set<string>>();
@@ -61,10 +63,19 @@ export class TypeOrmRbacPolicyService implements RbacPolicyPort {
     }
 
     const rolePermissions = new Map<string, Set<string>>();
-    for (const row of rolePermissionRows) {
-      const set = rolePermissions.get(row.role.name) ?? new Set<string>();
-      set.add(row.permission.name);
-      rolePermissions.set(row.role.name, set);
+    for (const grant of grantRows) {
+      const set = rolePermissions.get(grant.role.name) ?? new Set<string>();
+      const permName = grant.permission.name.trim().toLowerCase();
+
+      const allowedActions = grant.allActions
+        ? (grant.permission.actions ?? []).map((a) => a.action)
+        : (grant.actions ?? []).map((a) => a.action);
+
+      for (const action of allowedActions) {
+        set.add(`${permName}@${action.trim().toLowerCase()}`);
+      }
+
+      rolePermissions.set(grant.role.name, set);
     }
 
     return {
@@ -170,10 +181,10 @@ export class TypeOrmRbacPolicyService implements RbacPolicyPort {
   ): Promise<string> {
     const result: Array<{ version: string }> = await manager.query(
       `
-      INSERT INTO rbac_policy_meta (id, version)
+      INSERT INTO rbac_policy_state (id, version)
       VALUES (1, 2)
       ON CONFLICT (id)
-      DO UPDATE SET version = rbac_policy_meta.version + 1
+      DO UPDATE SET version = rbac_policy_state.version + 1
       RETURNING version::text
       `,
     );
