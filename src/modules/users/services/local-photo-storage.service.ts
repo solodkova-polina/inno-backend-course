@@ -79,7 +79,14 @@ export class LocalPhotoStorageService implements PhotoStoragePort {
   }
 
   private resolveSafePath(key: string): string | null {
-    if (!key || key.includes('\0') || key.includes('..')) {
+    if (
+      !key ||
+      key.includes('\0') ||
+      key.includes('..') ||
+      key.includes('\\') ||
+      key.startsWith('/') ||
+      !/^[a-zA-Z0-9._/-]+$/.test(key)
+    ) {
       return null;
     }
 

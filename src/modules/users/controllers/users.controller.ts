@@ -1,16 +1,22 @@
+import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { UsersService } from '../services/users.service';
+import { SafeUserProfileDto } from '../dto/safe-user-profile.dto';
 import {
   Controller,
+  Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Req,
   Res,
   UnauthorizedException,
 } from '@nestjs/common';
-import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import type { FastifyReply, FastifyRequest } from 'fastify';
-import { UsersService } from '../services/users.service';
-import { RequirePermission } from '@/modules/authorization/decorators/authorization.decorators';
-import { SafeUserProfileDto } from '../dto/safe-user-profile.dto';
+import {
+  AllowReceipt,
+  RequirePermission,
+} from '@/modules/authorization/decorators/authorization.decorators';
 
 type AuthRequest = FastifyRequest & {
   user?: { userId?: string; sub?: string };
@@ -90,5 +96,28 @@ export class UsersController {
       .header('X-Content-Type-Options', 'nosniff')
       .header('Cache-Control', 'private, max-age=300')
       .send(stream);
+  }
+  @Delete(':userId')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('users', 'delete')
+  @AllowReceipt('Deletion-Receipt')
+  @ApiOperation({
+    summary: 'Delete user account (protects last rbac@manage admin)',
+  })
+  @ApiResponse({ status: 200, description: 'User deleted' })
+  @ApiResponse({ status: 400, description: 'Invalid userId format' })
+  @ApiResponse({ status: 401, description: 'Unauthorized or inactive user' })
+  @ApiResponse({
+    status: 403,
+    description: 'Missing users@delete or users@delete_any',
+  })
+  @ApiResponse({ status: 404, description: 'User not found' })
+  @ApiResponse({
+    status: 409,
+    description: 'Cannot delete the last user with rbac@manage',
+  })
+  @ApiResponse({ status: 503, description: 'DB or RBAC policy unavailable' })
+  deleteUser(@Param('userId') userId: string, @Req() req: AuthRequest) {
+    return this.usersService.deleteUser(userId, this.extractMeta(req));
   }
 }

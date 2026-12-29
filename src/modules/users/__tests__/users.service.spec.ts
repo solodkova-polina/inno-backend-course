@@ -17,7 +17,7 @@ import { UsersAuditService } from '../services/users-audit.service';
 import { UsersRateLimitService } from '../services/users-rate-limit.service';
 import { UsersService } from '../services/users.service';
 import { assertValidUserId } from '../utils/user-validation.util';
-import { RbacSnapshotService } from '@/modules/authorization/service/rbac-snapshot.service';
+import { RbacSnapshotService } from '@/modules/authorization/services/rbac-snapshot.service';
 
 describe('assertValidUserId', () => {
   it('accepts valid ASCII ids (letters, digits, _, -)', () => {
@@ -40,9 +40,16 @@ describe('UsersRateLimitService', () => {
     for (let i = 0; i < 120; i++) {
       expect(() => limiter.consume('u1', 'self')).not.toThrow();
     }
-    expect(() => limiter.consume('u1', 'self')).toThrow(
-      new HttpException(expect.anything(), HttpStatus.TOO_MANY_REQUESTS),
-    );
+
+    try {
+      limiter.consume('u1', 'self');
+      fail('Expected HttpException with 429');
+    } catch (error) {
+      expect(error).toBeInstanceOf(HttpException);
+      expect((error as HttpException).getStatus()).toBe(
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
   });
 
   it('allows 60 foreign requests per minute and rejects 61st with 429', () => {
