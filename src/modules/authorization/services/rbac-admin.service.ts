@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -41,10 +42,10 @@ export class RbacAdminService {
     actorUserId: string,
     body: { name: unknown; description?: unknown },
   ) {
-    const name = normalizeRbacName(body.name, 'name');
-    const description = normalizeRbacDescription(body.description) ?? null;
-
     try {
+      const name = normalizeRbacName(body.name, 'name');
+      const description = normalizeRbacDescription(body.description) ?? null;
+
       const result = await this.dataSource.transaction(async (manager) => {
         const role = await manager.save(
           manager.create(RoleEntity, { name, description }),
@@ -65,8 +66,13 @@ export class RbacAdminService {
 
       return this.mapRole(result.role);
     } catch (error) {
-      this.handleUniqueViolation(error, `Role '${name}' already exists`);
-      throw error;
+      this.rethrowWithAudit(error, {
+        actorUserId,
+        action: 'CREATE',
+        entityType: 'role',
+        entityId: 'new',
+        uniqueMessage: 'Role with this name already exists',
+      });
     }
   }
 
@@ -75,11 +81,11 @@ export class RbacAdminService {
     roleId: string,
     body: { name: unknown; description?: unknown },
   ) {
-    this.assertUuid(roleId, 'roleId');
-    const name = normalizeRbacName(body.name, 'name');
-    const description = normalizeRbacDescription(body.description) ?? null;
-
     try {
+      this.assertUuid(roleId, 'roleId');
+      const name = normalizeRbacName(body.name, 'name');
+      const description = normalizeRbacDescription(body.description) ?? null;
+
       const result = await this.dataSource.transaction(async (manager) => {
         const role = await manager.findOne(RoleEntity, {
           where: { id: roleId },
@@ -107,43 +113,59 @@ export class RbacAdminService {
 
       return this.mapRole(result.role);
     } catch (error) {
-      this.handleUniqueViolation(error, `Role '${name}' already exists`);
-      throw error;
+      this.rethrowWithAudit(error, {
+        actorUserId,
+        action: 'UPDATE',
+        entityType: 'role',
+        entityId: roleId,
+        uniqueMessage: 'Role with this name already exists',
+      });
     }
   }
 
   async deleteRole(actorUserId: string, roleId: string): Promise<void> {
-    this.assertUuid(roleId, 'roleId');
+    try {
+      this.assertUuid(roleId, 'roleId');
 
-    const version = await this.dataSource.transaction(async (manager) => {
-      const role = await manager.findOne(RoleEntity, { where: { id: roleId } });
-      if (!role) {
-        throw new NotFoundException(`Role '${roleId}' not found`);
-      }
+      const version = await this.dataSource.transaction(async (manager) => {
+        const role = await manager.findOne(RoleEntity, {
+          where: { id: roleId },
+        });
+        if (!role) {
+          throw new NotFoundException(`Role '${roleId}' not found`);
+        }
 
-      const [grantsCount, userRolesCount] = await Promise.all([
-        manager.count(GrantEntity, { where: { roleId } }),
-        manager.count(UserRoleEntity, { where: { roleId } }),
-      ]);
+        const [grantsCount, userRolesCount] = await Promise.all([
+          manager.count(GrantEntity, { where: { roleId } }),
+          manager.count(UserRoleEntity, { where: { roleId } }),
+        ]);
 
-      if (grantsCount > 0 || userRolesCount > 0) {
-        throw new ConflictException(
-          'Cannot delete role while it has grants or assigned users',
-        );
-      }
+        if (grantsCount > 0 || userRolesCount > 0) {
+          throw new ConflictException(
+            'Cannot delete role while it has grants or assigned users',
+          );
+        }
 
-      await manager.delete(RoleEntity, { id: roleId });
-      return this.policyService.bumpVersionInTransaction(manager);
-    });
+        await manager.delete(RoleEntity, { id: roleId });
+        return this.policyService.bumpVersionInTransaction(manager);
+      });
 
-    this.auditService.logAdminAction({
-      actorUserId,
-      action: 'DELETE',
-      entityType: 'role',
-      entityId: roleId,
-      policyVersion: version,
-      result: 'SUCCESS',
-    });
+      this.auditService.logAdminAction({
+        actorUserId,
+        action: 'DELETE',
+        entityType: 'role',
+        entityId: roleId,
+        policyVersion: version,
+        result: 'SUCCESS',
+      });
+    } catch (error) {
+      this.rethrowWithAudit(error, {
+        actorUserId,
+        action: 'DELETE',
+        entityType: 'role',
+        entityId: roleId,
+      });
+    }
   }
 
   async listPermissions() {
@@ -158,11 +180,11 @@ export class RbacAdminService {
     actorUserId: string,
     body: { name: unknown; description?: unknown; actions: unknown },
   ) {
-    const name = normalizeRbacName(body.name, 'name');
-    const description = normalizeRbacDescription(body.description) ?? null;
-    const actions = normalizeUniqueActions(body.actions, { required: true });
-
     try {
+      const name = normalizeRbacName(body.name, 'name');
+      const description = normalizeRbacDescription(body.description) ?? null;
+      const actions = normalizeUniqueActions(body.actions, { required: true });
+
       const result = await this.dataSource.transaction(async (manager) => {
         const perm = await manager.save(
           manager.create(PermissionEntity, { name, description }),
@@ -192,8 +214,13 @@ export class RbacAdminService {
 
       return this.mapPermission(result.perm);
     } catch (error) {
-      this.handleUniqueViolation(error, `Permission '${name}' already exists`);
-      throw error;
+      this.rethrowWithAudit(error, {
+        actorUserId,
+        action: 'CREATE',
+        entityType: 'permission',
+        entityId: 'new',
+        uniqueMessage: 'Permission with this name already exists',
+      });
     }
   }
 
@@ -202,15 +229,15 @@ export class RbacAdminService {
     permissionId: string,
     body: { name: unknown; description?: unknown; actions: unknown },
   ) {
-    this.assertUuid(permissionId, 'permissionId');
-    const name = normalizeRbacName(body.name, 'name');
-    const description = normalizeRbacDescription(body.description) ?? null;
-    const nextActions = normalizeUniqueActions(body.actions, {
-      required: true,
-    });
-    const nextSet = new Set(nextActions);
-
     try {
+      this.assertUuid(permissionId, 'permissionId');
+      const name = normalizeRbacName(body.name, 'name');
+      const description = normalizeRbacDescription(body.description) ?? null;
+      const nextActions = normalizeUniqueActions(body.actions, {
+        required: true,
+      });
+      const nextSet = new Set(nextActions);
+
       const result = await this.dataSource.transaction(async (manager) => {
         const perm = await manager.findOne(PermissionEntity, {
           where: { id: permissionId },
@@ -270,8 +297,13 @@ export class RbacAdminService {
 
       return this.mapPermission(result.perm);
     } catch (error) {
-      this.handleUniqueViolation(error, `Permission '${name}' already exists`);
-      throw error;
+      this.rethrowWithAudit(error, {
+        actorUserId,
+        action: 'UPDATE',
+        entityType: 'permission',
+        entityId: permissionId,
+        uniqueMessage: 'Permission with this name already exists',
+      });
     }
   }
 
@@ -279,38 +311,49 @@ export class RbacAdminService {
     actorUserId: string,
     permissionId: string,
   ): Promise<void> {
-    this.assertUuid(permissionId, 'permissionId');
+    try {
+      this.assertUuid(permissionId, 'permissionId');
 
-    const version = await this.dataSource.transaction(async (manager) => {
-      const perm = await manager.findOne(PermissionEntity, {
-        where: { id: permissionId },
-      });
-      if (!perm) {
-        throw new NotFoundException(`Permission '${permissionId}' not found`);
-      }
+      const version = await this.dataSource.transaction(async (manager) => {
+        const perm = await manager.findOne(PermissionEntity, {
+          where: { id: permissionId },
+        });
+        if (!perm) {
+          throw new NotFoundException(`Permission '${permissionId}' not found`);
+        }
 
-      const grantsCount = await manager.count(GrantEntity, {
-        where: { permissionId },
-      });
-      if (grantsCount > 0) {
-        throw new ConflictException(
-          'Cannot delete permission while it is assigned to roles',
+        const grantsCount = await manager.count(GrantEntity, {
+          where: { permissionId },
+        });
+        if (grantsCount > 0) {
+          throw new ConflictException(
+            'Cannot delete permission while it is assigned to roles',
+          );
+        }
+
+        await manager.delete(PermissionEntity, { id: permissionId });
+        await this.policyService.assertAtLeastOneRbacAdminInTransaction(
+          manager,
         );
-      }
+        return this.policyService.bumpVersionInTransaction(manager);
+      });
 
-      await manager.delete(PermissionEntity, { id: permissionId });
-      await this.policyService.assertAtLeastOneRbacAdminInTransaction(manager);
-      return this.policyService.bumpVersionInTransaction(manager);
-    });
-
-    this.auditService.logAdminAction({
-      actorUserId,
-      action: 'DELETE',
-      entityType: 'permission',
-      entityId: permissionId,
-      policyVersion: version,
-      result: 'SUCCESS',
-    });
+      this.auditService.logAdminAction({
+        actorUserId,
+        action: 'DELETE',
+        entityType: 'permission',
+        entityId: permissionId,
+        policyVersion: version,
+        result: 'SUCCESS',
+      });
+    } catch (error) {
+      this.rethrowWithAudit(error, {
+        actorUserId,
+        action: 'DELETE',
+        entityType: 'permission',
+        entityId: permissionId,
+      });
+    }
   }
 
   async listGrants() {
@@ -325,12 +368,12 @@ export class RbacAdminService {
     actorUserId: string,
     body: { roleId: unknown; permissionId: unknown; actions?: unknown },
   ) {
-    const roleId = this.assertUuid(body.roleId, 'roleId');
-    const permissionId = this.assertUuid(body.permissionId, 'permissionId');
-    const actions = normalizeUniqueActions(body.actions, { required: false });
-    const allActions = actions.length === 0;
-
     try {
+      const roleId = this.assertUuid(body.roleId, 'roleId');
+      const permissionId = this.assertUuid(body.permissionId, 'permissionId');
+      const actions = normalizeUniqueActions(body.actions, { required: false });
+      const allActions = actions.length === 0;
+
       const result = await this.dataSource.transaction(async (manager) => {
         await this.assertRoleAndPermissionActionsExist(
           manager,
@@ -371,11 +414,13 @@ export class RbacAdminService {
 
       return this.mapGrant(result.grant);
     } catch (error) {
-      this.handleUniqueViolation(
-        error,
-        'Grant for this role and permission already exists',
-      );
-      throw error;
+      this.rethrowWithAudit(error, {
+        actorUserId,
+        action: 'CREATE',
+        entityType: 'grant',
+        entityId: 'new',
+        uniqueMessage: 'Grant for this role and permission already exists',
+      });
     }
   }
 
@@ -384,13 +429,13 @@ export class RbacAdminService {
     grantId: string,
     body: { roleId: unknown; permissionId: unknown; actions?: unknown },
   ) {
-    this.assertUuid(grantId, 'grantId');
-    const roleId = this.assertUuid(body.roleId, 'roleId');
-    const permissionId = this.assertUuid(body.permissionId, 'permissionId');
-    const actions = normalizeUniqueActions(body.actions, { required: false });
-    const allActions = actions.length === 0;
-
     try {
+      this.assertUuid(grantId, 'grantId');
+      const roleId = this.assertUuid(body.roleId, 'roleId');
+      const permissionId = this.assertUuid(body.permissionId, 'permissionId');
+      const actions = normalizeUniqueActions(body.actions, { required: false });
+      const allActions = actions.length === 0;
+
       const result = await this.dataSource.transaction(async (manager) => {
         const grant = await manager.findOne(GrantEntity, {
           where: { id: grantId },
@@ -439,38 +484,51 @@ export class RbacAdminService {
 
       return this.mapGrant(result.grant);
     } catch (error) {
-      this.handleUniqueViolation(
-        error,
-        'Grant for this role and permission already exists',
-      );
-      throw error;
+      this.rethrowWithAudit(error, {
+        actorUserId,
+        action: 'UPDATE',
+        entityType: 'grant',
+        entityId: grantId,
+        uniqueMessage: 'Grant for this role and permission already exists',
+      });
     }
   }
 
   async deleteGrant(actorUserId: string, grantId: string): Promise<void> {
-    this.assertUuid(grantId, 'grantId');
+    try {
+      this.assertUuid(grantId, 'grantId');
 
-    const version = await this.dataSource.transaction(async (manager) => {
-      const grant = await manager.findOne(GrantEntity, {
-        where: { id: grantId },
+      const version = await this.dataSource.transaction(async (manager) => {
+        const grant = await manager.findOne(GrantEntity, {
+          where: { id: grantId },
+        });
+        if (!grant) {
+          throw new NotFoundException(`Grant '${grantId}' not found`);
+        }
+
+        await manager.delete(GrantEntity, { id: grantId });
+        await this.policyService.assertAtLeastOneRbacAdminInTransaction(
+          manager,
+        );
+        return this.policyService.bumpVersionInTransaction(manager);
       });
-      if (!grant) {
-        throw new NotFoundException(`Grant '${grantId}' not found`);
-      }
 
-      await manager.delete(GrantEntity, { id: grantId });
-      await this.policyService.assertAtLeastOneRbacAdminInTransaction(manager);
-      return this.policyService.bumpVersionInTransaction(manager);
-    });
-
-    this.auditService.logAdminAction({
-      actorUserId,
-      action: 'DELETE',
-      entityType: 'grant',
-      entityId: grantId,
-      policyVersion: version,
-      result: 'SUCCESS',
-    });
+      this.auditService.logAdminAction({
+        actorUserId,
+        action: 'DELETE',
+        entityType: 'grant',
+        entityId: grantId,
+        policyVersion: version,
+        result: 'SUCCESS',
+      });
+    } catch (error) {
+      this.rethrowWithAudit(error, {
+        actorUserId,
+        action: 'DELETE',
+        entityType: 'grant',
+        entityId: grantId,
+      });
+    }
   }
 
   async getUserRoles(
@@ -501,65 +559,76 @@ export class RbacAdminService {
     userId: string,
     body: { roleIds: unknown },
   ): Promise<{ userId: string; roleIds: string[] }> {
-    this.assertUuid(userId, 'userId');
+    try {
+      this.assertUuid(userId, 'userId');
 
-    if (!Array.isArray(body.roleIds)) {
-      throw new BadRequestException('roleIds must be an array');
-    }
-
-    const seen = new Set<string>();
-    const roleIds: string[] = [];
-    for (const id of body.roleIds) {
-      const validId = this.assertUuid(id, 'roleId');
-      if (seen.has(validId)) {
-        throw new BadRequestException(`Duplicate roleId: ${validId}`);
-      }
-      seen.add(validId);
-      roleIds.push(validId);
-    }
-
-    const version = await this.dataSource.transaction(async (manager) => {
-      const user = await manager.findOne(UserEntity, {
-        where: { id: userId },
-        select: ['id'],
-      });
-      if (!user) {
-        throw new NotFoundException(`User '${userId}' not found`);
+      if (!Array.isArray(body.roleIds)) {
+        throw new BadRequestException('roleIds must be an array');
       }
 
-      if (roleIds.length > 0) {
-        const existingRoles = await manager.find(RoleEntity, {
-          where: { id: In(roleIds) },
+      const seen = new Set<string>();
+      const roleIds: string[] = [];
+      for (const id of body.roleIds) {
+        const validId = this.assertUuid(id, 'roleId');
+        if (seen.has(validId)) {
+          throw new BadRequestException(`Duplicate roleId: ${validId}`);
+        }
+        seen.add(validId);
+        roleIds.push(validId);
+      }
+
+      const version = await this.dataSource.transaction(async (manager) => {
+        const user = await manager.findOne(UserEntity, {
+          where: { id: userId },
           select: ['id'],
         });
-        if (existingRoles.length !== roleIds.length) {
-          throw new NotFoundException('One or more roleIds do not exist');
+        if (!user) {
+          throw new NotFoundException(`User '${userId}' not found`);
         }
-      }
 
-      await manager.delete(UserRoleEntity, { userId });
-      if (roleIds.length > 0) {
-        await manager.save(
-          roleIds.map((roleId) =>
-            manager.create(UserRoleEntity, { userId, roleId }),
-          ),
+        if (roleIds.length > 0) {
+          const existingRoles = await manager.find(RoleEntity, {
+            where: { id: In(roleIds) },
+            select: ['id'],
+          });
+          if (existingRoles.length !== roleIds.length) {
+            throw new NotFoundException('One or more roleIds do not exist');
+          }
+        }
+
+        await manager.delete(UserRoleEntity, { userId });
+        if (roleIds.length > 0) {
+          await manager.save(
+            roleIds.map((roleId) =>
+              manager.create(UserRoleEntity, { userId, roleId }),
+            ),
+          );
+        }
+
+        await this.policyService.assertAtLeastOneRbacAdminInTransaction(
+          manager,
         );
-      }
+        return this.policyService.bumpVersionInTransaction(manager);
+      });
 
-      await this.policyService.assertAtLeastOneRbacAdminInTransaction(manager);
-      return this.policyService.bumpVersionInTransaction(manager);
-    });
+      this.auditService.logAdminAction({
+        actorUserId,
+        action: 'REPLACE_USER_ROLES',
+        entityType: 'user_roles',
+        entityId: userId,
+        policyVersion: version,
+        result: 'SUCCESS',
+      });
 
-    this.auditService.logAdminAction({
-      actorUserId,
-      action: 'REPLACE_USER_ROLES',
-      entityType: 'user_roles',
-      entityId: userId,
-      policyVersion: version,
-      result: 'SUCCESS',
-    });
-
-    return { userId, roleIds };
+      return { userId, roleIds };
+    } catch (error) {
+      this.rethrowWithAudit(error, {
+        actorUserId,
+        action: 'REPLACE_USER_ROLES',
+        entityType: 'user_roles',
+        entityId: userId,
+      });
+    }
   }
 
   private async assertRoleAndPermissionActionsExist(
@@ -605,13 +674,57 @@ export class RbacAdminService {
     return value;
   }
 
-  private handleUniqueViolation(error: unknown, message: string): void {
-    if (error instanceof QueryFailedError) {
-      const driverError = error.driverError as { code?: string } | undefined;
-      if (driverError?.code === '23505') {
-        throw new ConflictException(message);
-      }
+  private rethrowWithAudit(
+    error: unknown,
+    ctx: {
+      actorUserId: string;
+      action: 'CREATE' | 'UPDATE' | 'DELETE' | 'REPLACE_USER_ROLES';
+      entityType: 'role' | 'permission' | 'grant' | 'user_roles';
+      entityId: string;
+      uniqueMessage?: string;
+    },
+  ): never {
+    let errorToThrow = error;
+    let status = 503;
+    let reason = 'INTERNAL_OR_DB_ERROR';
+
+    if (
+      ctx.uniqueMessage &&
+      error instanceof QueryFailedError &&
+      (error.driverError as { code?: string } | undefined)?.code === '23505'
+    ) {
+      errorToThrow = new ConflictException(ctx.uniqueMessage);
     }
+
+    if (errorToThrow instanceof HttpException) {
+      status = errorToThrow.getStatus();
+      const response = errorToThrow.getResponse();
+      if (typeof response === 'object' && response !== null) {
+        const respObj = response as { code?: string; message?: string };
+        reason =
+          respObj.code ??
+          (typeof respObj.message === 'string'
+            ? respObj.message
+            : errorToThrow.name);
+      } else {
+        reason = typeof response === 'string' ? response : errorToThrow.name;
+      }
+    } else if (error instanceof Error) {
+      reason = error.name;
+    }
+
+    this.auditService.logAdminAction({
+      actorUserId: ctx.actorUserId,
+      action: ctx.action,
+      entityType: ctx.entityType,
+      entityId: ctx.entityId,
+      policyVersion: 'unchanged',
+      result: 'REJECTED',
+      status,
+      reason,
+    });
+
+    throw errorToThrow;
   }
 
   private mapRole(role: RoleEntity) {

@@ -3,18 +3,21 @@ import {
   ConflictException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { EntityManager } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import {
   normalizeRbacDescription,
   normalizeRbacName,
   normalizeUniqueActions,
 } from '../utils/rbac-validation.util';
+import { AuthorizationAuditService } from '../services/authorization-audit.service';
+import { RbacAdminService } from '../services/rbac-admin.service';
 import { RbacSnapshotService } from '../services/rbac-snapshot.service';
 import { TypeOrmRbacPolicyService } from '../services/typeorm-rbac-policy.service';
 import {
   RbacPolicyPort,
   RbacPolicySnapshot,
 } from '../interfaces/rbac-policy-port.interface';
+import { RoleEntity, UserRoleEntity } from '../entities/rbac.entities';
 
 describe('RBAC Validation & Normalization', () => {
   it('normalizes valid names to lowercase and trims whitespace', () => {
@@ -118,9 +121,36 @@ describe('RbacSnapshotService consistency & 503 handling', () => {
       ServiceUnavailableException,
     );
   });
+
+  it('merges permissions from multiple roles assigned to the same user', async () => {
+    const snapshot: RbacPolicySnapshot = {
+      version: '3',
+      userRoles: new Map([['u-multi', new Set(['viewer', 'editor'])]]),
+      rolePermissions: new Map([
+        ['viewer', new Set(['users@read'])],
+        ['editor', new Set(['users@update'])],
+      ]),
+    };
+
+    const port: RbacPolicyPort = {
+      getPolicyVersion: jest.fn().mockResolvedValue('3'),
+      loadSnapshot: jest.fn().mockResolvedValue(snapshot),
+    };
+
+    const service = new RbacSnapshotService(port);
+    await expect(
+      service.checkPermission('u-multi', 'users', 'read'),
+    ).resolves.toEqual({ allowed: true, policyVersion: '3' });
+    await expect(
+      service.checkPermission('u-multi', 'users', 'update'),
+    ).resolves.toEqual({ allowed: true, policyVersion: '3' });
+    await expect(
+      service.checkPermission('u-multi', 'users', 'delete'),
+    ).resolves.toEqual({ allowed: false, policyVersion: '3' });
+  });
 });
 
-describe('TypeOrmRbacPolicyService invariants', () => {
+describe('TypeOrmRbacPolicyService invariants & snapshot format', () => {
   it('throws ConflictException when no user retains rbac@manage', async () => {
     const service = Object.create(
       TypeOrmRbacPolicyService.prototype,
@@ -147,5 +177,140 @@ describe('TypeOrmRbacPolicyService invariants', () => {
     await expect(
       service.assertAtLeastOneRbacAdminInTransaction(fakeManager),
     ).resolves.toBeUndefined();
+  });
+
+  it('loads permission@action for allActions=true vs explicit grant actions', async () => {
+    const metaRepo = {
+      findOne: jest.fn().mockResolvedValue({ id: 1, version: '5' }),
+    };
+    const userRoleRepo = {
+      find: jest.fn().mockResolvedValue([
+        { userId: 'u1', role: { name: 'admin' } },
+        { userId: 'u2', role: { name: 'user' } },
+      ]),
+    };
+    const rolePermissionRepo = {
+      find: jest.fn().mockResolvedValue([
+        {
+          role: { name: 'admin' },
+          allActions: true,
+          permission: {
+            name: 'users',
+            actions: [{ action: 'read' }, { action: 'delete' }],
+          },
+          actions: [],
+        },
+        {
+          role: { name: 'user' },
+          allActions: false,
+          permission: {
+            name: 'users',
+            actions: [{ action: 'read' }, { action: 'delete' }],
+          },
+          actions: [{ action: 'read' }],
+        },
+      ]),
+    };
+
+    const service = new TypeOrmRbacPolicyService(
+      {} as DataSource,
+      metaRepo as never,
+      userRoleRepo as never,
+      rolePermissionRepo as never,
+      {} as never,
+      {} as never,
+    );
+
+    const snapshot = await service.loadSnapshot();
+    expect(snapshot.version).toBe('5');
+    expect(snapshot.rolePermissions.get('admin')).toEqual(
+      new Set(['users@read', 'users@delete']),
+    );
+    expect(snapshot.rolePermissions.get('user')).toEqual(
+      new Set(['users@read']),
+    );
+  });
+
+  it('assigns default user role on activation once and bumps policy version', async () => {
+    const service = Object.create(
+      TypeOrmRbacPolicyService.prototype,
+    ) as TypeOrmRbacPolicyService;
+
+    const bumpSpy = jest
+      .spyOn(service, 'bumpVersionInTransaction')
+      .mockResolvedValue('2');
+
+    const save = jest.fn().mockResolvedValue({});
+    const create = jest.fn((_entity: unknown, data: unknown) => data);
+    const findOne = jest
+      .fn()
+      .mockResolvedValueOnce({ id: 'role-user', name: 'user' })
+      .mockResolvedValueOnce(null);
+
+    const fakeManager = {
+      findOne,
+      create,
+      save,
+    } as unknown as EntityManager;
+
+    const assigned = await service.assignDefaultUserRoleInTransaction(
+      fakeManager,
+      'user-123',
+    );
+    expect(assigned).toBe(true);
+    expect(save).toHaveBeenCalledWith({
+      userId: 'user-123',
+      roleId: 'role-user',
+    });
+    expect(bumpSpy).toHaveBeenCalledTimes(1);
+    expect(RoleEntity).toBeDefined();
+    expect(UserRoleEntity).toBeDefined();
+  });
+});
+
+describe('RbacAdminService audit & rollback behavior', () => {
+  it('logs REJECTED admin action and does not bump version when transaction fails', async () => {
+    const bumpSpy = jest.fn();
+    const auditService = new AuthorizationAuditService();
+    const auditSpy = jest
+      .spyOn(auditService, 'logAdminAction')
+      .mockImplementation(() => {});
+
+    const dataSource = {
+      transaction: jest.fn(
+        async (cb: (m: EntityManager) => Promise<unknown>) => {
+          const fakeManager = {
+            findOne: jest.fn().mockResolvedValue(null),
+          } as unknown as EntityManager;
+          return cb(fakeManager);
+        },
+      ),
+    } as unknown as DataSource;
+
+    const policyService = {
+      bumpVersionInTransaction: bumpSpy,
+      assertAtLeastOneRbacAdminInTransaction: jest.fn(),
+    } as unknown as TypeOrmRbacPolicyService;
+
+    const adminService = new RbacAdminService(
+      dataSource,
+      policyService,
+      auditService,
+    );
+
+    const roleId = '11111111-1111-4111-8111-111111111111';
+    await expect(adminService.deleteRole('admin-1', roleId)).rejects.toThrow();
+
+    expect(bumpSpy).not.toHaveBeenCalled();
+    expect(auditSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorUserId: 'admin-1',
+        action: 'DELETE',
+        entityType: 'role',
+        entityId: roleId,
+        result: 'REJECTED',
+        status: 404,
+      }),
+    );
   });
 });
