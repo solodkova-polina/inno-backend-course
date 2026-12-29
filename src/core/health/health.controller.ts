@@ -25,4 +25,10 @@ export class HealthController {
 
     return this.healthService.checkHealth();
   }
+
+  @Public()
+  @Get('ready')
+  checkReady() {
+    return this.healthService.checkReadiness();
+  }
 }

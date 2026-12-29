@@ -1,9 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { HealthCheckService, HealthCheckResult } from '@nestjs/terminus';
+import { RbacSnapshotService } from '@modules/authorization/services/rbac-snapshot.service';
 
 @Injectable()
 export class HealthService {
-  constructor(private readonly healthCheckService: HealthCheckService) {}
+  constructor(
+    private readonly healthCheckService: HealthCheckService,
+    private readonly rbacSnapshotService: RbacSnapshotService,
+  ) {}
 
   getEmptyResponse(): HealthCheckResult {
     return {
