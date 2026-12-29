@@ -32,7 +32,42 @@ import type { RbacPolicyPort } from '../interfaces/rbac-policy-port.interface';
 import { AuthorizationAuditService } from '../services/authorization-audit.service';
 import { RbacSnapshotService } from '../services/rbac-snapshot.service';
 import { RouteDeclarationValidatorService } from '../services/route-declaration-validator.service';
-import { StubRbacPolicyService } from '../services/stub-rbac-policy.service';
+
+interface InMemoryRbacPolicy extends RbacPolicyPort {
+  assignRole(userId: string, role: string): void;
+}
+
+function createInMemoryRbacPolicy(): InMemoryRbacPolicy {
+  let version = 1;
+  const userRoles = new Map<string, Set<string>>();
+  const rolePermissions = new Map<string, Set<string>>([
+    ['admin', new Set(['users@read', 'users@delete'])],
+  ]);
+
+  return {
+    assignRole(userId: string, role: string) {
+      const roles = userRoles.get(userId) ?? new Set<string>();
+      roles.add(role);
+      userRoles.set(userId, roles);
+      version += 1;
+    },
+    getPolicyVersion: jest.fn(() => Promise.resolve(String(version))),
+    loadSnapshot: jest.fn(() =>
+      Promise.resolve({
+        version: String(version),
+        userRoles: new Map(
+          Array.from(userRoles.entries()).map(([k, v]) => [k, new Set(v)]),
+        ),
+        rolePermissions: new Map(
+          Array.from(rolePermissions.entries()).map(([k, v]) => [
+            k,
+            new Set(v),
+          ]),
+        ),
+      }),
+    ),
+  };
+}
 
 function createMockContext(options: {
   handler: (...args: unknown[]) => unknown;
@@ -64,7 +99,7 @@ describe('AuthorizationModule (Guard, Snapshot & Route Validator)', () => {
   let jwtTokenService: jest.Mocked<JwtTokenService>;
   let configService: jest.Mocked<ConfigService>;
   let userRepo: jest.Mocked<Repository<UserEntity>>;
-  let stubRbacPolicy: StubRbacPolicyService;
+  let inMemoryRbacPolicy: InMemoryRbacPolicy;
   let rbacSnapshotService: RbacSnapshotService;
   let auditService: AuthorizationAuditService;
   let guard: AuthorizationGuard;
@@ -107,8 +142,8 @@ describe('AuthorizationModule (Guard, Snapshot & Route Validator)', () => {
       findOne: jest.fn(),
     } as unknown as jest.Mocked<Repository<UserEntity>>;
 
-    stubRbacPolicy = new StubRbacPolicyService();
-    rbacSnapshotService = new RbacSnapshotService(stubRbacPolicy);
+    inMemoryRbacPolicy = createInMemoryRbacPolicy();
+    rbacSnapshotService = new RbacSnapshotService(inMemoryRbacPolicy);
     auditService = new AuthorizationAuditService();
 
     jest.spyOn(auditService, 'logUnauthorized').mockImplementation(() => {});
@@ -280,7 +315,7 @@ describe('AuthorizationModule (Guard, Snapshot & Route Validator)', () => {
       ForbiddenException,
     );
 
-    stubRbacPolicy.assignRole('user-1', 'admin');
+    inMemoryRbacPolicy.assignRole('user-1', 'admin');
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
     expect(request.user).toEqual({ userId: 'user-1' });
