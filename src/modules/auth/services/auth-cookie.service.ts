@@ -44,6 +44,31 @@ export class AuthCookieService {
     });
   }
 
+  setAccessCookie(
+    reply: FastifyReply,
+    accessToken: string,
+    expiresInSeconds: number,
+  ): void {
+    const secure = String(this.configService.get('COOKIE_SECURE')) !== 'false';
+    reply.setCookie('access_token', accessToken, {
+      httpOnly: true,
+      secure,
+      sameSite: 'strict',
+      path: '/',
+      maxAge: expiresInSeconds,
+    });
+  }
+
+  clearAccessCookie(reply: FastifyReply): void {
+    const secure = String(this.configService.get('COOKIE_SECURE')) !== 'false';
+    reply.clearCookie('access_token', {
+      httpOnly: true,
+      secure,
+      sameSite: 'strict',
+      path: '/',
+    });
+  }
+
   private isSecureCookie(): boolean {
     const raw = this.getConfigValue('COOKIE_SECURE');
     if (raw === false || raw === 'false') {

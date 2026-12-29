@@ -44,8 +44,10 @@ import { LoginChallengeService } from './services/login-challenge.service';
 import { LoginService } from './services/login.service';
 import { RegistrationService } from './services/registration.service';
 import { TokenSessionService } from './services/token-session.service';
+import { Public } from '../authorization/decorators/authorization.decorators';
 
 @ApiAuthController()
+@Public()
 @UseFilters(AuthAuditExceptionFilter)
 @Controller('auth')
 export class AuthController {
@@ -119,6 +121,11 @@ export class AuthController {
     const result = await this.loginService.login(dto, ip, userAgent ?? null);
 
     if (result.httpStatus === 200) {
+      this.authCookieService.setAccessCookie(
+        reply,
+        result.body.accessToken,
+        result.body.expiresIn,
+      );
       this.authCookieService.setRefreshCookie(
         reply,
         result.refreshToken,
@@ -155,6 +162,11 @@ export class AuthController {
       userAgent ?? null,
     );
 
+    this.authCookieService.setAccessCookie(
+      reply,
+      result.body.accessToken,
+      result.body.expiresIn,
+    );
     this.authCookieService.setRefreshCookie(
       reply,
       result.refreshToken,
@@ -183,7 +195,7 @@ export class AuthController {
 
   @Post('refresh')
   @ApiRefresh()
-  @HttpCode(HttpStatus.OK)
+  @HttpCode(HttpStatus.NO_CONTENT)
   async refresh(
     @Req() request: FastifyRequest,
     @Ip() ip: string,
@@ -198,16 +210,16 @@ export class AuthController {
       userAgent: userAgent ?? null,
     });
 
+    this.authCookieService.setAccessCookie(
+      reply,
+      tokens.accessToken,
+      tokens.accessExpiresInSeconds,
+    );
     this.authCookieService.setRefreshCookie(
       reply,
       tokens.refreshToken,
       tokens.refreshExpiresInSeconds,
     );
-
-    return {
-      accessToken: tokens.accessToken,
-      expiresIn: tokens.accessExpiresInSeconds,
-    };
   }
 
   @Post('logout')
@@ -221,6 +233,7 @@ export class AuthController {
     const rawRefreshToken = this.authCookieService.extractRefreshToken(request);
 
     await this.tokenSessionService.logout(rawRefreshToken, ip);
+    this.authCookieService.clearAccessCookie(reply);
     this.authCookieService.clearRefreshCookie(reply);
   }
 }

@@ -4,6 +4,8 @@ import { HealthCheck } from '@nestjs/terminus';
 import { HealthService } from './health.service';
 import { ConfigService } from '@/core/config/config.service';
 
+import { Public } from '@modules/authorization/decorators/authorization.decorators';
+
 @Controller('health')
 export class HealthController {
   constructor(
@@ -11,6 +13,7 @@ export class HealthController {
     private readonly configService: ConfigService,
   ) {}
 
+  @Public()
   @Get()
   @HealthCheck()
   async check() {
@@ -21,5 +24,11 @@ export class HealthController {
     }
 
     return this.healthService.checkHealth();
+  }
+
+  @Public()
+  @Get('ready')
+  checkReady() {
+    return this.healthService.checkReadiness();
   }
 }

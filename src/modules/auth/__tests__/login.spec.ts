@@ -302,23 +302,34 @@ describe('Auth Module: Login, 2FA Challenge, Refresh Rotation & Logout', () => {
       ) as Record<string, unknown>;
 
       expect(decodedPayload.sub).toBe(activeUser.id);
-      expect(decodedPayload.type).toBe('access');
+      expect(decodedPayload.token_use).toBe('access');
       expect(decodedPayload.iss).toBe('mnt-auth');
       expect(decodedPayload.aud).toBe('mnt-api');
       expect(decodedPayload.roles).toBeUndefined();
       expect(decodedPayload.role).toBeUndefined();
 
-      expect(mockReply.cookiesSet).toHaveLength(1);
-      const cookie = mockReply.cookiesSet[0];
-      expect(cookie.name).toBe('__Host-refresh_token');
-      expect(cookie.options).toEqual({
+      expect(mockReply.cookiesSet).toHaveLength(2);
+      const accessCookie = mockReply.cookiesSet.find(
+        (c) => c.name === 'access_token',
+      )!;
+      const refreshCookie = mockReply.cookiesSet.find(
+        (c) => c.name === '__Host-refresh_token',
+      )!;
+      expect(accessCookie.options).toEqual({
+        httpOnly: true,
+        secure: true,
+        sameSite: 'strict',
+        path: '/',
+        maxAge: 900,
+      });
+      expect(refreshCookie.options).toEqual({
         httpOnly: true,
         secure: true,
         sameSite: 'strict',
         path: '/auth',
         maxAge: 604800,
       });
-      expect(cookie.options.domain).toBeUndefined();
+      expect(refreshCookie.options.domain).toBeUndefined();
     });
 
     it('2. Login rejects wrong password, unknown email, and PENDING user', async () => {
@@ -404,15 +415,14 @@ describe('Auth Module: Login, 2FA Challenge, Refresh Rotation & Logout', () => {
       expect(newOtpCode).toMatch(/^\d{6}$/);
 
       const confirmReply = createMockReply();
-      const confirmResponse = await controller.confirmLogin(
+      await controller.confirmLogin(
         { challengeId, code: newOtpCode },
         '127.0.0.1',
         'Mozilla/5.0',
         confirmReply.reply,
       );
 
-      expect(confirmResponse).toHaveProperty('accessToken');
-      expect(confirmReply.cookiesSet).toHaveLength(1);
+      expect(confirmReply.cookiesSet).toHaveLength(2);
 
       await expect(
         controller.confirmLogin(
@@ -477,22 +487,25 @@ describe('Auth Module: Login, 2FA Challenge, Refresh Rotation & Logout', () => {
         loginReply.reply,
       );
 
-      const initialRefreshToken = loginReply.cookiesSet[0].value;
+      const initialRefreshToken = loginReply.cookiesSet.find(
+        (c) => c.name === '__Host-refresh_token',
+      )!.value;
 
       const refreshReply1 = createMockReply();
       const refreshReq1 = {
         cookies: { '__Host-refresh_token': initialRefreshToken },
       } as unknown as FastifyRequest;
 
-      const rotatedBody = await controller.refresh(
+      await controller.refresh(
         refreshReq1,
         '127.0.0.1',
         'Chrome',
         refreshReply1.reply,
       );
 
-      expect(rotatedBody).toHaveProperty('accessToken');
-      const rotatedRefreshToken = refreshReply1.cookiesSet[0].value;
+      const rotatedRefreshToken = refreshReply1.cookiesSet.find(
+        (c) => c.name === '__Host-refresh_token',
+      )!.value;
       expect(rotatedRefreshToken).not.toBe(initialRefreshToken);
 
       const attackerReply = createMockReply();
@@ -541,9 +554,10 @@ describe('Auth Module: Login, 2FA Challenge, Refresh Rotation & Logout', () => {
         logoutReply1.reply,
       );
 
-      expect(logoutReply1.cookiesCleared).toHaveLength(1);
-      expect(logoutReply1.cookiesCleared[0].name).toBe('__Host-refresh_token');
-
+      expect(logoutReply1.cookiesCleared).toHaveLength(2);
+      expect(logoutReply1.cookiesCleared.map((c) => c.name)).toEqual(
+        expect.arrayContaining(['access_token', '__Host-refresh_token']),
+      );
       await expect(
         controller.refresh(
           {
@@ -565,7 +579,7 @@ describe('Auth Module: Login, 2FA Challenge, Refresh Rotation & Logout', () => {
           logoutReply2.reply,
         ),
       ).resolves.toBeUndefined();
-      expect(logoutReply2.cookiesCleared).toHaveLength(1);
+      expect(logoutReply2.cookiesCleared).toHaveLength(2);
 
       const logoutReply3 = createMockReply();
       await expect(
@@ -575,24 +589,30 @@ describe('Auth Module: Login, 2FA Challenge, Refresh Rotation & Logout', () => {
           logoutReply3.reply,
         ),
       ).resolves.toBeUndefined();
-      expect(logoutReply3.cookiesCleared).toHaveLength(1);
+      expect(logoutReply3.cookiesCleared).toHaveLength(2);
     });
 
     it('7. JwtAuthGuard attaches ONLY userId to request.user and rejects refresh tokens', async () => {
       configStore.LOGIN_EMAIL_CONFIRMATION_ENABLED = false;
       const loginReply = createMockReply();
 
-      const loginBody = (await controller.login(
+      await controller.login(
         { email: 'user@example.com', password: rawPassword },
         '127.0.0.1',
         undefined,
         loginReply.reply,
-      )) as { accessToken: string };
+      );
 
-      const refreshToken = loginReply.cookiesSet[0].value;
+      const refreshToken = loginReply.cookiesSet.find(
+        (c) => c.name === '__Host-refresh_token',
+      )!.value;
+
+      const accessToken = loginReply.cookiesSet.find(
+        (c) => c.name === 'access_token',
+      )!.value;
 
       const validReq = {
-        headers: { authorization: `Bearer ${loginBody.accessToken}` },
+        headers: { authorization: `Bearer ${accessToken}` },
       } as unknown as AuthenticatedRequest;
 
       const canActivate = jwtAuthGuard.canActivate({

@@ -100,7 +100,8 @@
     "moduleNameMapper": {
       "^@/(.*)$": "<rootDir>/$1",
       "^@modules/(.*)$": "<rootDir>/modules/$1",
-      "^@config/(.*)$": "<rootDir>/core/config/$1"
+      "^@config/(.*)$": "<rootDir>/core/config/$1",
+      "^@swagger/(.*)$": "<rootDir>/core/swagger/$1"
     }
   }
 }

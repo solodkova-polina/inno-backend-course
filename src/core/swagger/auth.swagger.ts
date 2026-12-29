@@ -1,8 +1,9 @@
 import { applyDecorators } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { AUTH_CONSTANTS } from '../modules/auth/constants/auth.constants';
+import { AUTH_CONSTANTS } from '@modules/auth/constants/auth.constants';
 
-export const ApiAuthController = () => applyDecorators(ApiTags('Registration'));
+export const ApiAuthController = (): ClassDecorator =>
+  applyDecorators(ApiTags('Registration'));
 
 export const ApiRegister = () =>
   applyDecorators(

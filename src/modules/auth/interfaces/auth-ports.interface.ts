@@ -2,7 +2,7 @@ import { ConfirmationMethod } from '../constants/auth.constants';
 import { LoginConfirmationMethod } from '../entities/login-challenges.entity';
 
 export interface RbacPort {
-  assignDefaultUserRole(userId: string): Promise<void>;
+  assignDefaultUserRole(userId: string, manager?): Promise<void>;
 }
 
 export interface SendConfirmationPayload {

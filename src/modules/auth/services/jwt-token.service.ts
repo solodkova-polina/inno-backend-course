@@ -4,7 +4,7 @@ import { ConfigService } from '@config/config.service';
 
 export interface AccessTokenPayload {
   sub: string;
-  type: 'access';
+  token_use: 'access';
   iss: string;
   aud: string;
   iat: number;
@@ -35,7 +35,7 @@ export class JwtTokenService {
     const now = Math.floor(Date.now() / 1000);
     const payload: AccessTokenPayload = {
       sub: userId,
-      type: 'access',
+      token_use: 'access',
       iss: issuer,
       aud: audience,
       iat: now,
@@ -81,7 +81,11 @@ export class JwtTokenService {
     const secret = this.getRequiredSecret('JWT_ACCESS_SECRET');
     const payload = this.verifyHs256<AccessTokenPayload>(token, secret);
 
-    if (payload.type !== 'access' || typeof payload.sub !== 'string') {
+    if (
+      payload.token_use !== 'access' ||
+      typeof payload.sub !== 'string' ||
+      payload.sub.trim().length === 0
+    ) {
       throw new UnauthorizedException({
         code: 'INVALID_ACCESS_TOKEN',
         message: 'Недействительный токен доступа',
