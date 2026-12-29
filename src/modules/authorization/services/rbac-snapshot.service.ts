@@ -81,26 +81,41 @@ export class RbacSnapshotService {
       return this.currentSnapshot;
     }
 
-    if (!this.reloadPromise) {
-      this.reloadPromise = this.reloadSnapshot().finally(() => {
-        this.reloadPromise = null;
-      });
-    }
-
-    return this.reloadPromise;
+    return this.reloadSnapshot(remoteVersion);
   }
 
-  private async reloadSnapshot(): Promise<RbacPolicySnapshot> {
+  private async reloadSnapshot(
+    expectedVersion: string,
+  ): Promise<RbacPolicySnapshot> {
     if (this.reloadPromise) {
-      return this.reloadPromise;
+      const loaded = await this.reloadPromise;
+      if (loaded.version !== expectedVersion) {
+        throw new ServiceUnavailableException({
+          code: AuthorizationErrorCode.AUTHORIZATION_UNAVAILABLE,
+          message: 'Authorization service is temporarily unavailable',
+        });
+      }
+      return loaded;
     }
 
     this.reloadPromise = (async () => {
       try {
         const nextSnapshot = await this.rbacPolicyPort.loadSnapshot();
+        if (nextSnapshot.version !== expectedVersion) {
+          this.logger.error(
+            `RBAC snapshot version mismatch: expected ${expectedVersion}, got ${nextSnapshot.version}`,
+          );
+          throw new ServiceUnavailableException({
+            code: AuthorizationErrorCode.AUTHORIZATION_UNAVAILABLE,
+            message: 'Authorization service is temporarily unavailable',
+          });
+        }
         this.currentSnapshot = nextSnapshot;
         return nextSnapshot;
       } catch (error) {
+        if (error instanceof ServiceUnavailableException) {
+          throw error;
+        }
         this.logger.error(
           `Failed to load RBAC policy snapshot: ${(error as Error).message}`,
         );
