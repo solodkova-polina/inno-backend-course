@@ -210,7 +210,7 @@ export class AuthorizationGuard implements CanActivate {
   private checkCsrf(request: FastifyRequest): boolean {
     const originHeader = request.headers.origin;
     if (!originHeader || typeof originHeader !== 'string') {
-      return true;
+      return false;
     }
 
     const allowedOriginsRaw = this.configService.get('FRONTEND_URL') ?? '';
